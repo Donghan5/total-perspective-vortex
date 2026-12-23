@@ -47,11 +47,11 @@ Motor-related EEG information is spatially distributed across electrodes rather 
 
 For every training epoch, CSP estimates a channel covariance matrix. Covariance captures both individual-channel variance and relationships between channels. The implementation trace-normalizes each epoch covariance, averages the normalized matrices within each class, and applies diagonal regularization for numerical stability. It then solves:
 
-\[
+$$
 C_0 w = \lambda (C_0 + C_1) w
-\]
+$$
 
-Here, \(w\) is a spatial filter and \(w^T X\) projects a multichannel epoch \(X\) into one spatial component. The projected variance is \(w^T C w\). \(\lambda\) can be read as the class-0 projected-variance share relative to the combined projected variance: values near one identify class-0-dominant directions, while values near zero identify class-1-dominant directions. The implementation consequently retains eigenvectors from both extremes, then converts the projected components to log-variance features.
+Here, $w$ is a spatial filter and $w^T X$ projects a multichannel epoch $X$ into one spatial component. The projected variance is $w^T C w$. $\lambda$ can be read as the class-0 projected-variance share relative to the combined projected variance: values near one identify class-0-dominant directions, while values near zero identify class-1-dominant directions. The implementation consequently retains eigenvectors from both extremes, then converts the projected components to log-variance features.
 
 ### Why LDA after CSP?
 
@@ -90,17 +90,19 @@ The required pipeline is a scikit-learn `Pipeline` containing CSP with four comp
 
 EEG is non-stationary, so its frequency content can vary over time. A Fourier-style global spectrum loses temporal localization. A Morlet wavelet provides time-frequency localization through a complex sinusoid modulated by a Gaussian envelope.
 
-The optional, experimental pipeline computes a Morlet continuous wavelet transform (CWT) over integer frequencies in the 8–30 Hz region. It uses complex coefficients, computes power as \(|\mathrm{coefficient}|^2\), aggregates power within mu (8–13 Hz), low-beta (13–20 Hz), and high-beta (20–31 Hz) bands for each channel, and log-transforms the resulting band-power features. With the default frequency grid, the high-beta aggregation contains the 20–30 Hz samples. `StandardScaler` precedes shrinkage LDA (`solver='lsqr'`, `shrinkage='auto'`).
+The optional, experimental pipeline computes a Morlet continuous wavelet transform (CWT) over integer frequencies in the 8–30 Hz region. It uses complex coefficients, computes power as $|\mathrm{coefficient}|^2$, aggregates power within mu (8–13 Hz), low-beta (13–20 Hz), and high-beta (20–31 Hz) bands for each channel, and log-transforms the resulting band-power features. With the default frequency grid, the high-beta aggregation contains the 20–30 Hz samples. `StandardScaler` precedes shrinkage LDA (`solver='lsqr'`, `shrinkage='auto'`).
 
 > **Performance note:** The Wavelet pipeline has not recorded at least 60% accuracy for every subject. Its accuracy varies by subject, so it should be treated as an experimental alternative rather than a replacement for the required CSP pipeline.
 
 ## Evaluation Strategy
 
-The mandatory acceptance metric is the equally weighted mean of the six experiment means on never-learned held-out data. The verified full evaluation achieved `0.680222`, above the required `0.60`. Individual experiments and subjects are not each required to exceed 60%.
+The mandatory acceptance metric is the equally weighted mean of the six experiment means on never-learned held-out data. The full evaluation achieved `0.680222`, above the required `0.60`. Individual experiments and subjects are not each required to exceed 60%.
 
 For the full evaluation, each subject's supported runs are preprocessed once and then combined according to the six experiment definitions. A fresh required CSP + LDA pipeline is fit on each fold's training data and scored only on its disjoint held-out run or pair.
 
-## Verified Mandatory Results
+## Mandatory Results
+
+Recorded from a full local run. Result logs and trained models are not committed; rerun `python mybci.py` to reproduce.
 
 The full CSP evaluation covered 109 subjects, six experiments, and three held-out folds per experiment:
 
@@ -149,11 +151,17 @@ Maximum prediction latency: 0.0105 seconds
 │   ├── preprocessing.py      # EDF loading, filtering, and epoch extraction
 │   ├── csp.py                # CSP transformer
 │   ├── experiments.py        # Six experiment definitions and fold mapping
+│   ├── playback.py           # Epoch-by-epoch playback and latency measurement
+│   ├── utils.py              # Model paths and shared helpers
+│   ├── dataset/              # Dataset loading and validation
+│   ├── wavelet_features.py   # Morlet CWT and band-power features
+│   ├── wavelet_transformer.py # scikit-learn transformer for the wavelet features
 │   ├── pipeline/
 │   │   ├── pipeline.py       # Required CSP + LDA pipeline
 │   │   └── bonus_pipeline.py # Optional Wavelet + LDA pipeline
 │   ├── prediction.py         # Held-out playback and metrics
 │   └── evaluation.py         # Held-out evaluation orchestration
+├── tests/                    # pytest suites
 └── notebook/                 # Exploration and pipeline notebooks
 ```
 
@@ -227,6 +235,8 @@ Run both pipelines for subject 4 with run 14 held out:
 ```bash
 ./scripts/bonus_demo.sh 4 14 all
 ```
+
+The script requires an activated virtual environment (`source .venv/bin/activate`).
 
 The final argument may be `all`, `csp`, or `wavelet`. Demo logs are saved under `logs/`.
 
