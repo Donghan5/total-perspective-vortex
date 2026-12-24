@@ -1,6 +1,5 @@
 import pytest
-from mybci import print_evaluation_summary
-from src.evaluation import evaluate_all_experiments
+from src.evaluation import evaluate_all_experiments, print_evaluation_summary
 
 @pytest.mark.parametrize(
     ("test_runs", "expected_output"),

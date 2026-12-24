@@ -1,189 +1,126 @@
+"""Band-power features from a Morlet continuous wavelet transform (CWT).
+
+The transform compares the signal with a short oscillation (the wavelet) at every
+moment and for every frequency. The squared result is the power of that frequency
+at that moment.
+"""
+
 import numpy as np
 
-def mother_morlet(
-        eta: np.ndarray,
-        w0: float = 6.0,
-        corrected: bool = True
-) -> np.ndarray:
-    normalization = np.pi ** (-0.25)
-    complex_sinusoid = np.exp(1j * w0 * eta)    # Carrier wave
+# (name, lowest frequency, first frequency above the band) in Hz
+DEFAULT_BANDS = (
+    ("mu", 8.0, 13.0),
+    ("low_beta", 13.0, 20.0),
+    ("high_beta", 20.0, 31.0),
+)
+DEFAULT_W0 = 6.0        # oscillations in the wavelet: more give a sharper frequency
+DEFAULT_WIDTH = 5.0     # the wavelet is cut off after this many standard deviations
 
-    if corrected:
-        complex_sinusoid = complex_sinusoid - np.exp(-0.5 * w0 ** 2)  # Corrected carrier wave
 
-    gaussian_window = np.exp(-0.5 * eta ** 2) 
+def mother_morlet(eta: np.ndarray, w0: float = DEFAULT_W0) -> np.ndarray:
+    """A complex wave inside a Gaussian window, corrected to have a mean of 0."""
+    wave = np.exp(1j * w0 * eta) - np.exp(-0.5 * w0 ** 2)
+    window = np.exp(-0.5 * eta ** 2)
+    return np.pi ** -0.25 * wave * window
 
-    return normalization * complex_sinusoid * gaussian_window
 
 def frequency_to_scale(
         frequency: float,
         sampling_frequency: float,
-        w0: float = 6.0,
+        w0: float = DEFAULT_W0,
 ) -> float:
-    """
-    Convert frequency to scale for Morlet wavelet.
-    """
+    """Return how far the mother wavelet is stretched, in samples, to match the frequency."""
     if frequency <= 0:
         raise ValueError("Frequency must be positive.")
     if sampling_frequency <= 0:
         raise ValueError("Sampling frequency must be positive.")
-    
     return (w0 * sampling_frequency) / (2 * np.pi * frequency)
+
 
 def morlet_wavelet_for_frequency(
         frequency: float,
         sampling_frequency: float,
-        w0: float = 6.0,
-        width: float = 5.0,
-        corrected: bool = True,
-        normalized_discrete: bool = True
+        w0: float = DEFAULT_W0,
+        width: float = DEFAULT_WIDTH,
 ) -> np.ndarray:
-    """
-    Generate a Morlet wavelet for a specific frequency.
-    """
+    """Return the sampled wavelet with an energy of 1."""
     scale = frequency_to_scale(frequency, sampling_frequency, w0)
     half_width = int(np.ceil(width * scale))
-    t = np.arange(-half_width, half_width + 1)
+    samples = np.arange(-half_width, half_width + 1)
+    wavelet = mother_morlet(samples / scale, w0) / np.sqrt(scale)
+    return wavelet / np.sqrt(np.sum(np.abs(wavelet) ** 2))
 
-    wavelet = (1.0 / np.sqrt(scale)) * mother_morlet(t / scale, w0=w0, corrected=corrected)
-    if normalized_discrete:
-        energy = np.sqrt(np.sum(np.abs(wavelet) ** 2))
-        if energy > 0:
-            wavelet = wavelet / energy
-
-    return wavelet
 
 def cwt_single_frequency(
         signal: np.ndarray,
         frequency: float,
         sampling_frequency: float,
-        w0: float = 6.0,
-        width: float = 5.0,
-        corrected: bool = True
+        w0: float = DEFAULT_W0,
+        width: float = DEFAULT_WIDTH,
 ) -> np.ndarray:
-    """
-    Compute the Continuous Wavelet Transform for a single frequency.
-    """
+    """Return one complex coefficient per sample of the signal."""
     signal = np.asarray(signal)
-
     if signal.ndim != 1:
         raise ValueError("Input signal must be a 1D array.")
-    
-    wavelet = morlet_wavelet_for_frequency(frequency, sampling_frequency, w0=w0, width=width, corrected=corrected)
+    wavelet = morlet_wavelet_for_frequency(frequency, sampling_frequency, w0, width)
+    return np.convolve(signal, np.conj(wavelet[::-1]), mode="same")
 
-    coeff = np.convolve(signal, np.conj(wavelet[::-1]), mode='same')
-
-    return coeff
 
 def cwt_frequencies(
         signal: np.ndarray,
         freqs: np.ndarray,
         sfreq: float,
-        w0: float = 6.0,
-        width: float = 5.0,
-        corrected: bool = True
+        w0: float = DEFAULT_W0,
+        width: float = DEFAULT_WIDTH,
 ) -> np.ndarray:
-    """
-    Compute the Continuous Wavelet Transform for multiple frequencies.
-    """
-    signal = np.asarray(signal, dtype=float)
-    freqs = np.asarray(freqs, dtype=float)
+    """Return the coefficients as an array of frequencies x samples."""
+    return np.array([cwt_single_frequency(signal, freq, sfreq, w0, width) for freq in freqs])
 
-    if signal.ndim != 1:
-        raise ValueError("Input signal must be a 1D array.")
-    
-    coeffs = []
-    for freq in freqs:
-        coeff = cwt_single_frequency(signal, frequency=freq, sampling_frequency=sfreq, w0=w0, width=width, corrected=corrected)
-        coeffs.append(coeff)
-
-    return np.array(coeffs)
 
 def wavelet_power(coeffs: np.ndarray) -> np.ndarray:
-    """
-    Complex feature extraction: Compute the wavelet power from the CWT coefficients.
-    """
     return np.abs(coeffs) ** 2
+
 
 def band_power_features(
         power: np.ndarray,
         freqs: np.ndarray,
-        bands=None,
-        eps: float = 1e-10
+        bands=DEFAULT_BANDS,
+        eps: float = 1e-10,
 ) -> np.ndarray:
-    """
-    Average CWT power over each selected frequency band and time, then log-transform.
-    """
-    if bands is None:
-        bands = [
-            ("mu", 8.0, 13.0),
-            ("low_beta", 13.0, 20.0),
-            ("high_beta", 20.0, 31.0),
-        ]
-
+    """Return the logarithm of the mean power in each band."""
     features = []
-
     for _, low, high in bands:
-        mask = (freqs >= low) & (freqs < high)
-
-        if not np.any(mask):
+        in_band = (freqs >= low) & (freqs < high)
+        if not np.any(in_band):
             raise ValueError(f"No frequencies found in the band {low}-{high} Hz.")
-        
-        band_power = np.mean(power[mask])
-        features.append(np.log(band_power + eps))  # Log-transform to stabilize variance
-
+        features.append(np.log(np.mean(power[in_band]) + eps))
     return np.array(features)
+
 
 def wavelet_features_epoch(
         epoch: np.ndarray,
         freqs: np.ndarray,
         sfreq: float,
-        w0: float = 6.0,
-        width: float = 5.0,
-        corrected: bool = True,
-        bands=None,
-        eps: float = 1e-10
+        w0: float = DEFAULT_W0,
+        width: float = DEFAULT_WIDTH,
+        bands=DEFAULT_BANDS,
+        eps: float = 1e-10,
 ) -> np.ndarray:
-    """
-    Compute wavelet features for a single epoch.
-    """
+    """Return the band powers of all channels, one channel after the other."""
     epoch = np.asarray(epoch, dtype=float)
-
     if epoch.ndim != 2:
         raise ValueError("Input epoch must be a 2D array (channels x time).")
-    
-    channel_features = []
+    return np.concatenate([
+        band_power_features(
+            wavelet_power(cwt_frequencies(channel, freqs, sfreq, w0, width)), freqs, bands, eps
+        )
+        for channel in epoch
+    ])
 
-    for channel_signal in epoch:
-        coeffs = cwt_frequencies(signal=channel_signal, freqs=freqs, sfreq=sfreq, w0=w0, width=width, corrected=corrected)
-        power = wavelet_power(coeffs)
-        features = band_power_features(power, freqs, bands=bands, eps=eps)
-        channel_features.append(features)
 
-    return np.concatenate(channel_features)
-
-def wavelet_features_epochs(
-        epochs: np.ndarray,
-        freqs: np.ndarray,
-        sfreq: float,
-        w0: float = 6.0,
-        width: float = 5.0,
-        corrected: bool = True,
-        bands=None,
-        eps: float = 1e-10
-) -> np.ndarray:
-    """
-    Compute wavelet features for multiple epochs.
-    """
+def wavelet_features_epochs(epochs: np.ndarray, freqs: np.ndarray, sfreq: float, **options) -> np.ndarray:
+    """Return one row of features per epoch. The options are those of wavelet_features_epoch."""
     epochs = np.asarray(epochs, dtype=float)
-
     if epochs.ndim != 3:
         raise ValueError("Input epochs must be a 3D array (epochs x channels x time).")
-    
-    all_features = []
-
-    for epoch in epochs:
-        features = wavelet_features_epoch(epoch, freqs=freqs, sfreq=sfreq, w0=w0, width=width, corrected=corrected, bands=bands, eps=eps)
-        all_features.append(features)
-
-    return np.array(all_features)
+    return np.array([wavelet_features_epoch(epoch, freqs, sfreq, **options) for epoch in epochs])

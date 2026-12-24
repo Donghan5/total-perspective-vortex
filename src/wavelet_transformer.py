@@ -1,68 +1,56 @@
-from sklearn.base import BaseEstimator, TransformerMixin
-import numpy as np
+"""The wavelet features as a step of a scikit-learn pipeline."""
 
-from src.wavelet_features import wavelet_features_epochs
+import numpy as np
+from sklearn.base import BaseEstimator, TransformerMixin
+
+from src.wavelet_features import (
+    DEFAULT_BANDS,
+    DEFAULT_W0,
+    DEFAULT_WIDTH,
+    wavelet_features_epochs,
+)
+
+DEFAULT_FREQUENCIES = np.arange(8.0, 31.0)      # 8 to 30 Hz
+
+
 class MorletWaveletTransformer(BaseEstimator, TransformerMixin):
-    def __init__(
-            self,
-            sfreq: float = 160.0,
-            freqs=None,
-            bands=None,
-            w0: float = 6.0,
-            width: float = 5.0,
-            corrected: bool = True,
-            eps: float = 1e-10
-    ):
+    def __init__(self, sfreq=160.0, freqs=None, bands=None,
+                 w0=DEFAULT_W0, width=DEFAULT_WIDTH, eps=1e-10):
         self.sfreq = sfreq
         self.freqs = freqs
         self.bands = bands
         self.w0 = w0
         self.width = width
-        self.corrected = corrected
         self.eps = eps
 
     def fit(self, X, y=None):
-        """
-        Validate the input data and initialize the frequency grid used for wavelet feature extraction.
-        """
-        X = np.asarray(X)
-
-        if X.ndim != 3:
-            raise ValueError("Input data must be a 3D array (epochs x channels x time).")
-        
-        self.freqs_ = (
-            np.asarray(self.freqs, dtype=float)
-            if self.freqs is not None
-            else np.arange(8.0, 31.0, 1.0)  # Default frequencies from 8 to 30 Hz
-        )
-
-        if np.any(self.freqs_ <= 0):
+        """Only checks the input: the wavelets do not depend on the data."""
+        self._validate_epochs(X)
+        freqs = DEFAULT_FREQUENCIES if self.freqs is None else np.asarray(self.freqs, dtype=float)
+        if np.any(freqs <= 0):
             raise ValueError("Frequencies must be positive.")
-        
-        if self.freqs_.ndim != 1:
+        if freqs.ndim != 1:
             raise ValueError("Frequencies must be a 1D array.")
-
+        self.freqs_ = freqs
         return self
-    
-    def transform(self, X):
-        """
-        Extract Morlet wavelet band-power features from EEG epochs.
-        """
-        X = np.asarray(X, dtype=float)
 
-        if not hasattr(self, 'freqs_'):
-            raise RuntimeError("The transformer has not been fitted yet. Call 'fit' before 'transform'.")
-        
-        if X.ndim != 3:
-            raise ValueError("Input data must be a 3D array (epochs x channels x time).")
-        
+    def transform(self, X):
+        if not hasattr(self, "freqs_"):
+            raise RuntimeError(
+                "The transformer has not been fitted yet. Call 'fit' before 'transform'."
+            )
+        self._validate_epochs(X)
         return wavelet_features_epochs(
-            epochs=X,
-            freqs=self.freqs_,
-            sfreq=self.sfreq,
+            X,
+            self.freqs_,
+            self.sfreq,
             w0=self.w0,
             width=self.width,
-            corrected=self.corrected,
-            bands=self.bands,
-            eps=self.eps
+            bands=DEFAULT_BANDS if self.bands is None else self.bands,
+            eps=self.eps,
         )
+
+    @staticmethod
+    def _validate_epochs(X):
+        if np.ndim(X) != 3:
+            raise ValueError("Input data must be a 3D array (epochs x channels x time).")

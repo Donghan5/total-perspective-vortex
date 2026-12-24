@@ -3,10 +3,10 @@ import re
 
 from src.experiments import (
     EXPERIMENTS,
+    get_train_runs,
     resolve_single_run_task,
 )
 
-from src.evaluation import get_train_runs
 
 def test_exactly_six_experiments():
     assert len(EXPERIMENTS) == 6, "There should be exactly six experiments defined."

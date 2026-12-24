@@ -149,21 +149,24 @@ Maximum prediction latency: 0.0105 seconds
 │   └── bonus_demo.sh         # CSP/Wavelet training and prediction demo
 ├── src/
 │   ├── preprocessing.py      # EDF loading, filtering, and epoch extraction
-│   ├── csp.py                # CSP transformer
+│   ├── dataset.py            # Training data of one subject from several runs
 │   ├── experiments.py        # Six experiment definitions and fold mapping
-│   ├── playback.py           # Epoch-by-epoch playback and latency measurement
-│   ├── utils.py              # Model paths and shared helpers
-│   ├── dataset/              # Dataset loading and validation
+│   ├── csp.py                # CSP transformer
 │   ├── wavelet_features.py   # Morlet CWT and band-power features
 │   ├── wavelet_transformer.py # scikit-learn transformer for the wavelet features
 │   ├── pipeline/
 │   │   ├── pipeline.py       # Required CSP + LDA pipeline
 │   │   └── bonus_pipeline.py # Optional Wavelet + LDA pipeline
-│   ├── prediction.py         # Held-out playback and metrics
-│   └── evaluation.py         # Held-out evaluation orchestration
+│   ├── training.py           # Cross-validation and training without the held-out run
+│   ├── model_store.py        # Trained models on disk
+│   ├── playback.py           # Epoch-by-epoch playback and latency measurement
+│   ├── prediction.py         # Prediction of the held-out run
+│   └── evaluation.py         # Evaluation of all folds and subjects, summary
 ├── tests/                    # pytest suites
 └── notebook/                 # Exploration and pipeline notebooks
 ```
+
+The notebooks document the exploration phase. They import modules from an earlier layout of `src/`, so read them with their saved output instead of running them.
 
 ## Usage
 

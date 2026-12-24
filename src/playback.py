@@ -1,30 +1,17 @@
+"""Simulated live stream: the model receives one epoch at a time."""
+
 import time
-from typing import Any
+
 import numpy as np
+from sklearn.pipeline import Pipeline
 
-def playback_epochs(
-        X_test: np.ndarray, 
-        pipeline: Any
-) -> tuple[list, list[float]]:
-    """
-    Playback the test epochs one by one and measure the latency of each prediction.
-    Real-time constraint: prediction latency is measured after the epoch chunk is sent to the pipeline.
-    """
-    if len(X_test) == 0:
-        raise ValueError("No test epochs provided for playback.")
-    
+
+def playback_epochs(X_test: np.ndarray, pipeline: Pipeline) -> tuple[list, list[float]]:
+    """Return the prediction for each epoch and the seconds it took."""
     predictions, latencies = [], []
-
-    # Measure latency for each epoch
     for epoch in X_test:
-        chunk = epoch[np.newaxis, ...]  # Add batch dimension
-
+        batch = epoch[np.newaxis]       # a batch of one epoch
         start = time.perf_counter()
-        pred = pipeline.predict(chunk)[0]
-        elapsed = time.perf_counter() - start
-
-        predictions.append(pred)
-        latencies.append(elapsed)
-    
-
+        predictions.append(pipeline.predict(batch)[0])
+        latencies.append(time.perf_counter() - start)
     return predictions, latencies
